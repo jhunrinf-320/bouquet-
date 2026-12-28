@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For Doc</title>
+<meta name="claude:search" content="A night sky where you tap glowing stars to draw flowers as constellations that bloom into a wrapped bouquet. Soft piano plays along.">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{background:linear-gradient(#060a1c,#121842 55%,#2e1f4f) fixed;color:#eef0ff;font-family:Georgia,serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+canvas,#art{position:fixed;left:0;top:0;width:100%;height:100%}
+canvas{pointer-events:none}
+#art{top:env(safe-area-inset-top,0px);height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 62px)}
+#ui{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);text-align:center;font-style:italic;pointer-events:none}
+button{pointer-events:auto;font:italic 14px Georgia,serif;color:#eef0ff;background:#ffffff18;border:1px solid #ffffff44;border-radius:99px;padding:9px 18px}
+#replay,#sound{display:none}
+#sound{position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px)}
+.seed{cursor:pointer;outline:none}
+.seed:focus-visible circle{stroke:#fff;stroke-dasharray:3 4}
+.pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.25)}}
+.sway{transform-origin:200px 500px;animation:sway 7s ease-in-out infinite}
+@keyframes sway{25%{transform:rotate(1.3deg)}75%{transform:rotate(-1.3deg)}}
+@media (prefers-reduced-motion:reduce){.sway,.pulse{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<svg id="art" viewBox="0 0 400 560"></svg>
+<button id="sound">Sound on</button>
+<div id="ui"><div id="hint"></div><button id="replay">Watch again</button></div>
+
+<script>
+const $ = id => document.getElementById(id), svg = $('art');
+function el(tag, attrs, parent) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  parent.appendChild(n);
+  return n;
+}
+
+/* ---------- animation helpers ---------- */
+let timers = [], layer = {}, done = 0, petals = [], falling = false;
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const at = (parent, x, y, angle = 0) => el('g', {transform: `translate(${x} ${y}) rotate(${angle})`}, parent);
+function show(n, delay, ms = 700) {
+  n.style.opacity = 0;
+  n.animate([{opacity: 0}, {opacity: 1}], {delay, duration: ms, fill: 'forwards'});
+}
+function grow(n, delay, ms = 1100) {
+  n.style.opacity = 0;
+  n.animate([{opacity: 0, transform: 'scale(.15)'}, {opacity: 1, transform: 'scale(1)'}],
+    {delay, duration: ms, easing: 'cubic-bezier(.2,.8,.3,1.15)', fill: 'forwards'});
+}
+function draw(path, delay, ms) {
+  const len = path.getTotalLength();
+  path.style.strokeDasharray = len;
+  path.style.opacity = 0;
+  path.animate([{opacity: 1, strokeDashoffset: len}, {opacity: 1, strokeDashoffset: 0}], {delay, duration: ms, fill: 'forwards'});
+}
+
+/* ---------- flowers ---------- */
+const COLORS = {
+  rose: ['#6d0a2a', '#ee5b7d'], daisy: ['#c6bce0', '#ffffff'], violet: ['#4c2f99', '#d2bbff'],
+  pink: ['#b52f60', '#ffc9d8'], leaf: ['#1d4f2f', '#74bd66'], paper: ['#8a6238', '#dcb987'],
+  back: ['#5c3f24', '#a57f52'], satin: ['#a8375c', '#ffbccb'], core: ['#c9770a', '#ffe066']
+};
+const SHAPE = {
+  round: (l, w) => `M0 0C${-w} ${-l*.15} ${-w*1.1} ${-l*.95} ${-w*.3} ${-l}Q0 ${-l*.9} ${w*.3} ${-l}C${w*1.1} ${-l*.95} ${w} ${-l*.15} 0 0Z`,
+  point: (l, w) => `M0 0C${-w} ${-l*.15} ${-w*1.1} ${-l*.65} 0 ${-l}C${w*1.1} ${-l*.65} ${w} ${-l*.15} 0 0Z`
+};
+function petal(parent, shape, angle, l, w, color, delay, vein = '#ffffff45') {
+  const g = el('g', {}, at(parent, 0, 0, angle));
+  el('path', {d: SHAPE[shape](l, w), fill: `url(#${color})`, stroke: '#ffffff55', 'stroke-width': .6}, g);
+  el('path', {d: `M0 -4Q${w*.12} ${-l*.5} 0 ${-l*.85}M0 -6Q${-w*.3} ${-l*.4} ${-w*.4} ${-l*.7}M0 -6Q${w*.3} ${-l*.4} ${w*.4} ${-l*.7}`, fill: 'none', stroke: vein, 'stroke-width': .6}, g);
+  grow(g, delay);
+}
+function rose(g, t) {
+  [[6,58,36,0], [5,47,31,36], [5,35,25,0]].forEach(([n, l, w, turn], ring) => {
+    for (let i = 0; i < n; i++) petal(g, 'round', turn + i * 360 / n, l, w, 'rose', t + ring * 350 + i * 60);
+  });
+  for (let i = 0; i < 8; i++) {
+    const r = 22 - i * 2.3, curl = el('g', {}, at(g, 0, 0, i * 137));
+    el('path', {d: `M${-r} 0A${r} ${r} 0 0 1 ${r} 0A${r} ${r*.5} 0 0 0 ${-r} 0Z`, fill: i % 2 ? '#8f1238' : '#d23a62', stroke: '#ff9db4', 'stroke-width': .9}, curl);
+    grow(curl, t + 1000 + i * 90);
+  }
+}
+function daisy(g, t) {
+  for (let i = 0; i < 28; i++) {
+    const back = i < 14;
+    petal(g, 'point', i * 360 / 14 + (back ? 13 : 0), back ? 50 : 44, 8, 'daisy', t + (back ? 0 : 300) + (i % 14) * 40, '#a99cce');
+  }
+  const c = el('g', {}, g);
+  el('circle', {r: 13, fill: 'url(#core)'}, c);
+  for (let i = 1; i < 45; i++) {
+    const r = 12 * Math.sqrt(i / 45), a = i * 2.4;
+    el('circle', {cx: r * Math.cos(a), cy: r * Math.sin(a), r: 1.1, fill: i % 3 ? '#a85f06' : '#fff0a0'}, c);
+  }
+  grow(c, t + 800);
+}
+const tulip = color => (g, t) => {
+  const base = at(g, 0, 34);
+  [[0,76,21], [-25,68,19], [25,68,19], [-10,64,21], [10,64,21], [0,48,19]]
+    .forEach(([a, l, w], i) => petal(base, 'point', a, l, w, color, t + i * 200));
+};
+function leaf(parent, [x, y, angle], delay) {
+  const g = el('g', {}, at(parent, x, y, angle));
+  el('path', {d: 'M0 0C18-24 52-24 86 0C54 22 20 20 0 0Z', fill: 'url(#leaf)'}, g);
+  el('path', {d: 'M0 0Q42-3 82 0M18-1L34-13M18-1L34 11M38-2L54-13M38-2L54 11M58-1L70-8M58-1L70 7', fill: 'none', stroke: '#c4eaae', 'stroke-width': .8, opacity: .6}, g);
+  grow(g, delay);
+}
+
+/* drawn back to front */
+const FLOWERS = [
+  {x: 137, y: 147, size: .95, tilt: -15, ctrl: [150,300], end: [232,524], art: daisy, leaf: [160,272,212]},
+  {x: 270, y: 143, size: .88, tilt: 18,  ctrl: [252,300], end: [168,524], art: daisy, leaf: [240,272,-32]},
+  {x: 100, y: 226, size: 1,   tilt: -30, ctrl: [135,345], end: [252,505], art: tulip('violet'), leaf: [142,264,190]},
+  {x: 303, y: 222, size: 1,   tilt: 30,  ctrl: [266,345], end: [148,505], art: tulip('pink'), leaf: [260,264,-10]},
+  {x: 200, y: 208, size: 1,   tilt: 0,   ctrl: [204,320], end: [200,532], art: rose}
+];
+
+function bloom(f) {
+  const a = f.tilt * Math.PI / 180;
+  const d = `M${f.end}L200 412Q${f.ctrl} ${f.x - 24 * Math.sin(a)} ${f.y + 24 * Math.cos(a)}`;
+  const [stem] = [[6, '#2c6238'], [2, '#7dbd6c']].map(([width, color]) => {
+    const p = el('path', {d, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linecap': 'round'}, f.stem);
+    draw(p, 0, 900);
+    return p;
+  });
+
+  /* constellation: draws first, then fades away */
+  const stars = el('g', {filter: 'url(#glow)'}, layer.lines);
+  const pts = Array.from({length: 13}, (_, k) => {
+    const turn = k * Math.PI / 6, r = (k % 2 ? 36 : 54) * f.size;
+    return [f.x + r * Math.cos(turn), f.y + r * Math.sin(turn)];
+  });
+  draw(el('path', {d: 'M' + pts.join('L'), fill: 'none', stroke: '#dbe2ff'}, stars), 500, 1100);
+  for (let k = 1; k < 6; k++) {
+    const p = stem.getPointAtLength(stem.getTotalLength() * k / 6);
+    pts.push([p.x, p.y]);
+  }
+  pts.forEach(([x, y], k) => show(el('circle', {cx: x, cy: y, r: 2, fill: '#fff'}, stars), 200 + k * 85, 200));
+  stars.animate([{opacity: 1}, {opacity: 0}], {delay: 2400, duration: 1400, fill: 'forwards'});
+
+  show(el('circle', {cx: 4, cy: 8, r: 62, fill: 'url(#shade)'}, f.g), 1500);
+  f.art(f.g, 1500);
+  if (f.leaf) leaf(layer.leaves, f.leaf, 1200);
+}
+
+/* ---------- finale: paper, fillers, bow ---------- */
+function paper(parent, d, color, delay) {
+  show(el('path', {d, fill: `url(#${color})`, stroke: '#f3dcb4', 'stroke-width': 1.2, 'stroke-linejoin': 'round'}, parent), delay, 900);
+}
+function finale() {
+  $('hint').textContent = '';
+  paper(layer.back, 'M58 232Q112 236 126 162L200 236L272 156Q288 236 344 228L232 430H170Z', 'back', 0);
+  paper(layer.front, 'M172 405L140 506Q172 490 200 512Q230 490 262 506L230 405Z', 'paper', 300);
+  paper(layer.front, 'M62 248Q130 308 226 288L232 420L178 430Z', 'paper', 500);
+  paper(layer.front, 'M340 244Q276 312 164 308L170 422L228 430Z', 'paper', 800);
+  show(el('path', {d: 'M96 280L182 418M306 278L220 418M190 320L196 402', stroke: '#6f4c2a', opacity: .5}, layer.front), 1100);
+
+  /* baby's breath */
+  [[146,92], [232,84], [70,166], [336,162], [48,226], [354,210], [200,126]].forEach(([x, y], i) => {
+    const g = el('g', {}, layer.sprigs);
+    el('path', {d: `M200 330Q${(x + 200) / 2} ${y + 50} ${x} ${y + 8}`, fill: 'none', stroke: '#6fa56a', 'stroke-width': 1.2}, g);
+    for (let k = 1; k < 10; k++) {
+      const r = 23 * Math.sqrt(k / 10), a = k * 2.4 + i;
+      const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+      el('path', {d: `M${x} ${y + 8}L${px} ${py}`, stroke: '#8fbc86', 'stroke-width': .6}, g);
+      for (let j = 0; j < 5; j++) el('circle', {cx: px + 2.3 * Math.cos(j * 1.257), cy: py + 2.3 * Math.sin(j * 1.257), r: 2.1, fill: '#fff'}, g);
+      el('circle', {cx: px, cy: py, r: 1.2, fill: '#ffd95e'}, g);
+    }
+    show(g, 500 + i * 150, 900);
+  });
+
+  /* satin bow */
+  const bow = el('g', {}, at(layer.front, 200, 415));
+  for (const side of [1, -1]) {
+    const half = el('g', {transform: `scale(${side} 1)`}, bow);
+    el('path', {d: 'M3 4C14 30 18 54 40 82L27 78L20 92C10 62 2 34-4 8Z', fill: 'url(#satin)'}, half);
+    el('path', {d: 'M0 0C18-34 64-30 58-2C56 22 22 14 0 0Z', fill: 'url(#satin)', stroke: '#ffd9e1'}, half);
+    el('path', {d: 'M8-3C24-20 46-20 52-8M8 2Q28 12 46 6', fill: 'none', stroke: '#8d2747', 'stroke-width': 1.5}, half);
+  }
+  el('ellipse', {rx: 10, ry: 9, fill: 'url(#satin)', stroke: '#ffd9e1'}, bow);
+  grow(bow, 1400, 900);
+
+  const title = el('text', {x: 200, y: 48, 'text-anchor': 'middle', fill: '#fff4fa', 'font-size': 42, filter: 'url(#glow)',
+    'font-style': 'italic', 'font-family': "'Snell Roundhand','Dancing Script',cursive"}, layer.title);
+  title.textContent = 'For you, Doc';
+  show(title, 2200, 1800);
+
+  later(() => {
+    layer.bouquet.classList.add('sway');
+    falling = true;
+    [60,67,72,76,79,84].forEach((m, i) => note(m, i * .12, .09));
+  }, 2400);
+  later(() => $('replay').style.display = 'inline-block', 4200);
+}
+
+/* ---------- setup ---------- */
+function seed(f, i) {
+  const s = el('g', {class: 'seed', role: 'button', tabindex: 0, 'aria-label': 'Bloom a flower'}, layer.seeds);
+  const p = el('g', {class: 'pulse'}, s);
+  el('circle', {cx: f.x, cy: f.y, r: 23, fill: 'url(#halo)'}, p);
+  el('path', {d: `M${f.x} ${f.y - 13}q2 11 13 13q-11 2-13 13q-2-11-13-13q11-2 13-13Z`, fill: '#fff'}, p);
+  el('circle', {cx: f.x, cy: f.y, r: 32, fill: 'transparent'}, s);
+  let used = false;
+  s.onclick = s.onkeydown = e => {
+    if (used || (e.key && e.key !== 'Enter' && e.key !== ' ')) return;
+    used = true;
+    music();
+    note([72,76,79,83,84][i], 0, .12);
+    s.style.pointerEvents = 'none';
+    s.animate([{opacity: 1}, {opacity: 0}], {duration: 500, fill: 'forwards'});
+    bloom(f);
+    later(() => {
+      if (++done === FLOWERS.length) finale();
+      else $('hint').textContent = 'Tap the next star';
+    }, 3600);
+  };
+}
+function build() {
+  timers.forEach(clearTimeout);
+  timers = []; done = 0; petals = []; falling = false;
+  svg.innerHTML = '';
+  const defs = el('defs', {}, svg);
+  for (const id in COLORS) {
+    const g = el('linearGradient', {id, x1: 0, y1: 1, x2: 0, y2: 0}, defs);
+    COLORS[id].forEach((c, i) => el('stop', {offset: i, 'stop-color': c}, g));
+  }
+  for (const [id, color, alpha] of [['halo', '#fff', .9], ['shade', '#000', .55]]) {
+    const g = el('radialGradient', {id}, defs);
+    el('stop', {offset: .2, 'stop-color': color, 'stop-opacity': alpha}, g);
+    el('stop', {offset: 1, 'stop-color': color, 'stop-opacity': 0}, g);
+  }
+  const glow = el('filter', {id: 'glow', filterUnits: 'userSpaceOnUse', x: 0, y: 0, width: 400, height: 560}, defs);
+  el('feGaussianBlur', {stdDeviation: 2.4, result: 'b'}, glow);
+  const merge = el('feMerge', {}, glow);
+  for (const source of ['b', 'b', 'SourceGraphic']) el('feMergeNode', {in: source}, merge);
+
+  layer.bouquet = el('g', {}, svg);
+  for (const n of ['back', 'stems', 'sprigs', 'leaves', 'heads', 'front']) layer[n] = el('g', {}, layer.bouquet);
+  for (const n of ['lines', 'seeds', 'title']) layer[n] = el('g', {}, svg);
+  FLOWERS.forEach((f, i) => {
+    f.stem = el('g', {}, layer.stems);
+    f.g = el('g', {transform: `translate(${f.x} ${f.y}) rotate(${f.tilt}) scale(${f.size})`}, layer.heads);
+    seed(f, i);
+  });
+  $('hint').textContent = 'Tap a glowing star';
+  $('replay').style.display = 'none';
+}
+$('replay').onclick = build;
+
+/* ---------- night sky ---------- */
+const canvas = $('sky'), c = canvas.getContext('2d');
+let W, H, sky;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * d; canvas.height = H * d;
+  c.setTransform(d, 0, 0, d, 0, 0);
+  sky = Array.from({length: 180}, () => [Math.random() * W, Math.random() * H, Math.random() * 1.1 + .2, Math.random() * 6]);
+}
+function frame(t) {
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = c.strokeStyle = '#fff';
+  for (const [x, y, r, phase] of sky) {
+    c.globalAlpha = .3 + .6 * Math.abs(Math.sin(phase + t / 1200));
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  }
+  const k = (t % 6000) / 900;
+  if (k < 1) {
+    const x = W * .1 + k * 220, y = H * .12 + k * 100;
+    c.globalAlpha = 1 - k;
+    c.beginPath(); c.moveTo(x - 60, y - 27); c.lineTo(x, y); c.stroke();
+  }
+  if (falling && petals.length < 24 && Math.random() < .08) petals.push({x: Math.random() * W, y: -10, a: Math.random() * 6});
+  c.globalAlpha = .7;
+  c.fillStyle = '#ff9ebb';
+  for (const p of petals) {
+    p.y += .8; p.a += .02; p.x += Math.sin(p.a) * .6;
+    if (p.y > H) p.y = -10;
+    c.beginPath(); c.ellipse(p.x, p.y, 6, 3.5, p.a, 0, 7); c.fill();
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', resize);
+
+/* ---------- soft piano, made in the browser ---------- */
+let ac, out, next = 0, step = 0;
+const CHORDS = [[48,55,60,64,67,71], [45,52,57,60,64,67], [41,48,53,57,60,64], [43,50,55,59,62,67]];
+function music() {
+  if (ac) return ac.resume();
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  out = ac.createGain();
+  out.connect(ac.destination);
+  const echo = ac.createDelay(), soft = ac.createGain();
+  echo.delayTime.value = .33;
+  soft.gain.value = .3;
+  out.connect(echo); echo.connect(soft); soft.connect(echo); soft.connect(ac.destination);
+  next = ac.currentTime;
+  setInterval(() => {
+    next = Math.max(next, ac.currentTime);
+    while (next < ac.currentTime + .4) {
+      note(CHORDS[(step >> 3) % 4][[0,1,2,3,4,5,4,2][step % 8]], next - ac.currentTime, .07);
+      step++; next += .42;
+    }
+  }, 120);
+  $('sound').style.display = 'block';
+}
+function note(midi, delay, volume) {
+  if (!ac) return;
+  const t = ac.currentTime + delay, f = 440 * 2 ** ((midi - 69) / 12);
+  for (const [mult, amp] of [[1, 1], [2, .3], [3, .1]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = f * mult;
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.linearRampToValueAtTime(volume * amp, t + .01);
+    g.gain.exponentialRampToValueAtTime(.0001, t + 2.4 / mult);
+    o.connect(g).connect(out);
+    o.start(t); o.stop(t + 2.5);
+  }
+}
+$('sound').onclick = () => {
+  out.gain.value = out.gain.value ? 0 : 1;
+  $('sound').textContent = out.gain.value ? 'Sound on' : 'Sound off';
+};
+
+resize();
+build();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
